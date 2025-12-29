@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2026 潮汕全境 • 实景地图向导</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS & JS (For Real Map) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        /* Custom Fonts */
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans SC', sans-serif;
+            overflow: hidden; /* App-like structure */
+        }
+        
+        h1, h2, h3, .serif {
+            font-family: 'Noto Serif SC', serif;
+        }
+
+        /* Map Container */
+        #map {
+            height: 100vh;
+            width: 100vw;
+            z-index: 0;
+        }
+
+        /* Glassmorphism Panels */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
+        }
+
+        /* Chart Container */
+        .chart-container {
+            position: relative;
+            height: 200px;
+            width: 100%;
+        }
+
+        /* Custom Scrollbar */
+        .custom-scroll::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(0,0,0,0.05);
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #D97706;
+            border-radius: 3px;
+        }
+
+        /* Leaflet Popup Customization */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            padding: 0;
+            overflow: hidden;
+        }
+        .leaflet-popup-content {
+            margin: 0;
+            width: 280px !important;
+        }
+
+        /* QR Code Modal Animation */
+        #qr-modal {
+            transition: opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
+        }
+        #qr-modal.hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.95);
+        }
+        
+        /* Fade Animations */
+        .fade-in {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 relative">
+
+    <!-- 1. MAP LAYER -->
+    <div id="map"></div>
+
+    <!-- 2. TOP CONTROL BAR (Day Selector & QR Tool) -->
+    <div class="absolute top-4 left-0 right-0 z-[1000] flex justify-center pointer-events-none">
+        <div class="w-full max-w-3xl px-4 flex gap-4 pointer-events-auto">
+            <!-- Day Switcher -->
+            <div class="glass-panel rounded-full p-2 flex-1 flex justify-between shadow-lg">
+                <button onclick="switchDay(1)" id="btn-d1" class="flex-1 py-2 px-2 rounded-full text-sm font-bold transition-all bg-amber-600 text-white shadow-md">D1 进岛</button>
+                <button onclick="switchDay(2)" id="btn-d2" class="flex-1 py-2 px-2 rounded-full text-sm font-bold transition-all text-gray-600 hover:bg-gray-100">D2 环岛</button>
+                <button onclick="switchDay(3)" id="btn-d3" class="flex-1 py-2 px-2 rounded-full text-sm font-bold transition-all text-gray-600 hover:bg-gray-100">D3 汕头</button>
+                <button onclick="switchDay(4)" id="btn-d4" class="flex-1 py-2 px-2 rounded-full text-sm font-bold transition-all text-gray-600 hover:bg-gray-100">D4 潮州</button>
+            </div>
+            
+            <!-- QR Button -->
+            <button onclick="toggleQR()" class="glass-panel w-12 h-12 rounded-full flex items-center justify-center text-red-500 shadow-lg hover:bg-red-50 transition-colors" title="分享美食攻略">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4h2v-4zM6 6h6v6H6V6zm12 0h6v6h-6V6zm-6 12h6v6h-6v-6z" />
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- QR CODE MODAL -->
+    <div id="qr-modal" class="hidden absolute inset-0 z-[2000] flex items-center justify-center bg-black/50 backdrop-blur-sm">
+        <div class="bg-white rounded-2xl p-6 shadow-2xl max-w-sm w-full mx-4 text-center transform transition-all">
+            <h3 class="text-xl font-bold text-gray-800 mb-2">🥢 潮汕美食攻略</h3>
+            <p class="text-sm text-gray-500 mb-4">让队员扫码，直接查看小红书热门推荐</p>
+            
+            <div class="bg-gray-50 p-4 rounded-xl mb-4 border border-gray-100 inline-block">
+                <!-- Using QR Server API to generate QR code for the specific Xiaohongshu URL -->
+                <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=https://www.xiaohongshu.com/search_result?keyword=%E6%B1%95%E5%A4%B4%E7%BE%8E%E9%A3%9F&source=unknown" 
+                     alt="小红书二维码" 
+                     class="w-48 h-48 mx-auto mix-blend-multiply">
+            </div>
+            
+            <button onclick="toggleQR()" class="w-full py-3 bg-gray-100 text-gray-700 font-bold rounded-xl hover:bg-gray-200 transition-colors">
+                关闭
+            </button>
+        </div>
+    </div>
+
+    <!-- 3. SIDEBAR (Info & Stats) -->
+    <div class="absolute top-20 left-4 bottom-4 w-96 z-[1000] flex flex-col pointer-events-none hidden md:flex">
+        <!-- Main Info Card -->
+        <div class="glass-panel rounded-2xl p-6 flex-1 flex flex-col pointer-events-auto overflow-hidden shadow-2xl">
+            
+            <!-- Dynamic Content Header -->
+            <div id="sidebar-header" class="mb-4 border-b border-gray-200 pb-4">
+                <span class="inline-block px-2 py-1 bg-amber-100 text-amber-800 text-xs font-bold rounded mb-2">D1 • 12/31</span>
+                <h1 class="text-2xl font-bold text-gray-900 serif">奔赴山海 • 南澳启程</h1>
+                <p class="text-sm text-gray-500 mt-1">今日重点：租车 / 跨海大桥日落 / 海边烟花</p>
+            </div>
+
+            <!-- Scrollable Content -->
+            <div class="flex-1 overflow-y-auto custom-scroll pr-2">
+                
+                <!-- Scenic Highlight (Dynamic Image) -->
+                <div class="mb-6 rounded-xl overflow-hidden shadow-md relative group h-48 bg-gray-200">
+                    <img id="day-hero-img" src="" 
+                         alt="Scenic View" 
+                         class="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110">
+                    <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/70 to-transparent p-4">
+                        <p class="text-white text-sm font-bold" id="hero-img-caption">南澳大桥日落</p>
+                    </div>
+                </div>
+
+                <!-- Stats Chart -->
+                <div class="mb-6 bg-white/50 rounded-xl p-4 border border-gray-100">
+                    <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">今日节奏分布</h3>
+                    <div class="chart-container">
+                        <canvas id="dayChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Timeline List -->
+                <div id="timeline-list" class="space-y-4">
+                    <!-- Injected via JS -->
+                </div>
+            </div>
+            
+            <!-- Footer Tips -->
+            <div id="footer-tip" class="mt-4 p-3 bg-amber-50 rounded-lg text-xs text-amber-800 border-l-4 border-amber-500">
+                💡 <strong>小贴士：</strong> 租车务必录像验车，特别是轮胎侧面。
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Bottom Sheet (Visible only on small screens) -->
+    <div class="md:hidden absolute bottom-0 left-0 right-0 h-1/3 glass-panel rounded-t-2xl z-[1000] p-4 overflow-y-auto">
+        <h2 id="mobile-title" class="text-lg font-bold text-gray-900 mb-2">D1: 南澳启程</h2>
+        <div id="mobile-timeline" class="space-y-2 text-sm"></div>
+    </div>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script>
+        // --- QR Code Logic ---
+        function toggleQR() {
+            const modal = document.getElementById('qr-modal');
+            modal.classList.toggle('hidden');
+        }
+
+        // --- 1. DATA REPOSITORY ---
+        const LOCATIONS = {
+            chaoshan_stn: { lat: 23.5515, lng: 116.5930, title: "潮汕站", imgQuery: "潮汕站高铁站实景", desc: "交通枢纽，租车/还车点" },
+            nanao_bridge_start: { lat: 23.4500, lng: 116.9500, title: "南澳大桥", imgQuery: "南澳大桥航拍 跨海", desc: "11公里跨海巨龙" },
+            nanao_yunao: { lat: 23.4080, lng: 117.0680, title: "云澳湾", imgQuery: "南澳岛云澳渔港", desc: "渔港风情，民宿聚集地，适合看烟花" },
+            nanao_fourseas: { lat: 23.4400, lng: 117.0200, title: "《四海》取景地", imgQuery: "南澳岛四海电影取景地 公路", desc: "刘昊然同款机位，海边公路与孤独的树" },
+            nanao_lighthouse: { lat: 23.4300, lng: 117.1200, title: "三囱崖灯塔", imgQuery: "南澳岛三囱崖灯塔 粉色", desc: "粉色双子灯塔，最美打卡点" },
+            nanao_windmill: { lat: 23.4500, lng: 117.0800, title: "蛴仔澎风车山", imgQuery: "南澳岛蛴仔澎风车山 42号风车", desc: "42号风机位，俯瞰山海" },
+            shantou_park: { lat: 23.3650, lng: 116.6800, title: "汕头小公园", imgQuery: "汕头小公园 中山亭 夜景", desc: "民国骑楼建筑群，美食中心" },
+            // NEW LOCATION: Chaoshan Airport
+            chaoshan_airport: { lat: 23.5500, lng: 116.5200, title: "潮汕机场(附近)", imgQuery: "揭阳潮汕机场 酒店", desc: "送别宣晓，住宿落脚点" },
+            chaozhou_city: { lat: 23.6600, lng: 116.6400, title: "潮州古城", imgQuery: "潮州牌坊街 实景", desc: "牌坊街、广济桥、开元寺" },
+            chaozhou_bridge: { lat: 23.6630, lng: 116.6500, title: "广济桥", imgQuery: "潮州广济桥 灯光秀", desc: "过河拆桥奇观，夜间灯光秀" }
+        };
+
+        const ITINERARY = {
+            1: {
+                title: "D1: 奔赴山海 • 南澳启程",
+                sub: "12/31 • 快速取车 / 跨海 / 烟花",
+                route: ['chaoshan_stn', 'nanao_bridge_start', 'nanao_yunao'],
+                center: [23.48, 116.8],
+                zoom: 11,
+                heroQuery: "南澳大桥日落", 
+                heroCaption: "壮丽的南澳跨海大桥",
+                stats: [10, 30, 60], 
+                tip: "南澳大桥过桥费96元（含返程）。云澳湾放烟花注意避开渔网。",
+                timeline: [
+                    { time: "16:00", text: "潮汕站集合，快速办理取车手续", type: "car" },
+                    { time: "17:00", text: "穿越【南澳大桥】，并在车上欣赏日落", type: "photo" },
+                    { time: "18:30", text: "入住云澳湾民宿，晚餐吃【紫菜炒饭】", type: "food" },
+                    { time: "20:00", text: "海边燃放烟花，庆祝2026跨年", type: "fire" }
+                ]
+            },
+            2: {
+                title: "D2: 电影巡礼 • 极致美食",
+                sub: "01/01 • 《四海》 / 灯塔 / 牛肉+生腌",
+                route: ['nanao_yunao', 'nanao_fourseas', 'nanao_lighthouse', 'nanao_windmill', 'shantou_park'],
+                center: [23.42, 117.0],
+                zoom: 11,
+                heroQuery: "南澳岛环海公路 摩托车",
+                heroCaption: "《四海》同款海岛公路",
+                stats: [30, 50, 20],
+                tip: "生腌被称为'潮汕毒药'，第一次尝试建议适量，搭配热粥或白酒。",
+                timeline: [
+                    { time: "09:00", text: "打卡【《四海》取景地】，寻找阿耀的家", type: "photo" },
+                    { time: "10:30", text: "【三囱崖灯塔】拍大片，粉色系海景", type: "photo" },
+                    { time: "12:00", text: "登顶【蛴仔澎风车山】，俯瞰青澳湾", type: "car" },
+                    { time: "14:00", text: "惬意环岛驾驶，随后离岛前往汕头", type: "car" },
+                    { time: "18:30", text: "晚餐：【潮汕牛肉火锅】+【生腌海鲜】", type: "food" }
+                ]
+            },
+            3: {
+                title: "D3: 休闲慢游 • 分别时刻",
+                sub: "01/02 • 自然醒 / 小公园 / 机场送行",
+                // Updated Route: Shantou -> Airport -> Chaozhou
+                route: ['shantou_park', 'chaoshan_airport', 'chaozhou_city'],
+                center: [23.50, 116.60],
+                zoom: 10,
+                heroQuery: "汕头小公园 骑楼",
+                heroCaption: "汕头小公园骑楼群",
+                stats: [20, 40, 40], // Relaxed pace
+                tip: "早午餐后，记得确认嘤嘤和果哥是否顺利打车/网约车去潮汕站。",
+                timeline: [
+                    { time: "10:00", text: "【睡到自然醒】，在汕头吃顿丰盛早午餐", type: "food" },
+                    { time: "12:00", text: "【嘤嘤和果哥】自行前往潮汕站 (12:30高铁)", type: "car" },
+                    { time: "14:00", text: "大部队游玩【小公园】，感受骑楼风情", type: "walk" },
+                    { time: "18:00", text: "晚餐：汕头地道【大排档】", type: "food" },
+                    { time: "20:30", text: "送【宣晓】前往潮汕机场附近住宿", type: "car" },
+                    { time: "21:30", text: "驱车前往【潮州古城】住宿", type: "hotel" }
+                ]
+            },
+            4: {
+                title: "D4: 千年古韵 • 完美收官",
+                sub: "01/03 • 开元寺 / 卤鹅 / 返程",
+                route: ['chaozhou_city', 'chaozhou_bridge', 'chaoshan_stn'],
+                center: [23.60, 116.63],
+                zoom: 12,
+                heroQuery: "潮州广济桥 梭船",
+                heroCaption: "广济桥（湘子桥）",
+                stats: [50, 20, 30],
+                tip: "16:00必须还车。建议提前买好特产（老香黄、腐乳饼）。",
+                timeline: [
+                    { time: "09:00", text: "参拜【开元寺】，粤东第一古刹", type: "temple" },
+                    { time: "11:00", text: "近观【广济桥】，看梭船连接", type: "photo" },
+                    { time: "15:00", text: "前往潮汕站还车", type: "car" },
+                    { time: "17:00", text: "车站附近吃最后的牛肉火锅", type: "food" }
+                ]
+            }
+        };
+
+        // --- 2. MAP INITIALIZATION ---
+        let map;
+        let routeLine;
+        let activeMarkers = [];
+        let chartInstance;
+
+        function initMap() {
+            if (map || !document.getElementById('map')) return;
+
+            try {
+                // Initialize Leaflet
+                map = L.map('map', {
+                    zoomControl: false, 
+                    attributionControl: false
+                }).setView([23.48, 116.8], 11);
+
+                // Add OpenStreetMap Tiles
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; OpenStreetMap contributors',
+                    maxZoom: 18
+                }).addTo(map);
+
+                L.control.zoom({ position: 'bottomright' }).addTo(map);
+                
+                map.invalidateSize();
+                switchDay(1, false); 
+            } catch (error) {
+                console.error("Map init error:", error);
+            }
+        }
+
+        // --- 3. HELPER: GET REAL IMAGE URL ---
+        function getRealImageUrl(query, width = 400, height = 250) {
+            // Uses Bing Image Search Thumbnail Proxy to find a "Real" image
+            return `https://tse2.mm.bing.net/th?q=${encodeURIComponent(query)}&w=${width}&h=${height}&c=7&rs=1&p=0`;
+        }
+
+        // --- 4. CORE LOGIC ---
+        function switchDay(day, animate = true) {
+            if (!map) { initMap(); if (!map) return; }
+            const data = ITINERARY[day];
+            
+            updateButtons(day);
+            updateSidebar(data, day);
+            updateMobilePanel(data);
+
+            drawRoute(data.route);
+            updateMarkers(data.route);
+            
+            if (map && data.center) {
+                if (animate) {
+                    map.flyTo(data.center, data.zoom, { animate: true, duration: 1.5 });
+                } else {
+                    map.setView(data.center, data.zoom);
+                }
+            }
+        }
+
+        function updateButtons(activeDay) {
+            [1, 2, 3, 4].forEach(d => {
+                const btn = document.getElementById(`btn-d${d}`);
+                if (!btn) return;
+                btn.className = d === activeDay 
+                    ? "flex-1 py-2 px-4 rounded-full text-sm font-bold transition-all bg-amber-600 text-white shadow-md transform scale-105"
+                    : "flex-1 py-2 px-4 rounded-full text-sm font-bold transition-all text-gray-600 hover:bg-gray-100";
+            });
+        }
+
+        function updateSidebar(data, dayNum) {
+            const headerH1 = document.querySelector('#sidebar-header h1');
+            if (headerH1) {
+                headerH1.innerText = data.title.split(':')[1];
+                document.querySelector('#sidebar-header span').innerText = `D${dayNum} • ${data.sub.split('•')[0]}`;
+                document.querySelector('#sidebar-header p').innerText = `今日重点：${data.sub.split('•')[1]}`;
+                document.getElementById('footer-tip').innerHTML = `💡 <strong>小贴士：</strong> ${data.tip}`;
+            }
+            
+            // Update Hero Image with REAL Search
+            const heroImg = document.getElementById('day-hero-img');
+            if (heroImg) {
+                const imgUrl = getRealImageUrl(data.heroQuery, 400, 250);
+                heroImg.src = imgUrl;
+                heroImg.onerror = function() {
+                    // Fallback if real image fails
+                    this.src = `https://image.pollinations.ai/prompt/photograph%20of%20${data.heroQuery}%20china%20scenery?width=400&height=250&nologo=true`;
+                };
+                document.getElementById('hero-img-caption').innerText = data.heroCaption;
+            }
+
+            // Timeline
+            const list = document.getElementById('timeline-list');
+            if (list) {
+                list.innerHTML = data.timeline.map(item => {
+                    let icon = '📍';
+                    if(item.type === 'car') icon = '🚗';
+                    if(item.type === 'food') icon = '🍜';
+                    if(item.type === 'hotel') icon = '🏨';
+                    if(item.type === 'photo') icon = '📸';
+                    
+                    return `
+                        <div class="flex items-start group">
+                            <div class="flex flex-col items-center mr-3">
+                                <div class="w-8 h-8 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center text-sm shadow-sm group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                                    ${icon}
+                                </div>
+                                <div class="h-full w-0.5 bg-gray-200 mt-1"></div>
+                            </div>
+                            <div class="pb-4">
+                                <span class="text-xs font-mono text-gray-400 bg-gray-50 px-1 rounded">${item.time}</span>
+                                <p class="text-sm text-gray-700 font-medium mt-1 leading-snug">${item.text}</p>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            updateChart(data.stats);
+        }
+
+        function updateMobilePanel(data) {
+            const mobileTitle = document.getElementById('mobile-title');
+            if (mobileTitle) {
+                mobileTitle.innerText = data.title;
+                document.getElementById('mobile-timeline').innerHTML = data.timeline.map(t => 
+                    `<div class="flex justify-between border-b border-gray-100 pb-1">
+                        <span>${t.text}</span>
+                        <span class="text-gray-400 font-mono">${t.time}</span>
+                    </div>`
+                ).join('');
+            }
+        }
+
+        function updateChart(stats) {
+            const ctx = document.getElementById('dayChart');
+            if (!ctx) return;
+            if (chartInstance) chartInstance.destroy();
+            
+            chartInstance = new Chart(ctx.getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ['路程/交通', '游玩/打卡', '餐饮/休息'],
+                    datasets: [{
+                        data: stats,
+                        backgroundColor: ['#9CA3AF', '#D97706', '#10B981'],
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: 'y', 
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { display: false, max: 100 },
+                        y: { grid: { display: false }, ticks: { font: { size: 10 } } }
+                    }
+                }
+            });
+        }
+
+        function drawRoute(locationKeys) {
+            if (!map || !L) return;
+            if (routeLine && map.hasLayer(routeLine)) map.removeLayer(routeLine);
+            
+            const latlngs = locationKeys.map(key => [LOCATIONS[key].lat, LOCATIONS[key].lng]);
+            routeLine = L.polyline(latlngs, {
+                color: '#D97706', weight: 5, opacity: 0.8, dashArray: '10, 10', lineCap: 'round'
+            }).addTo(map);
+        }
+
+        function updateMarkers(locationKeys) {
+            if (!map) return;
+            activeMarkers.forEach(m => { if (map.hasLayer(m)) map.removeLayer(m); });
+            activeMarkers = [];
+
+            locationKeys.forEach(key => {
+                const loc = LOCATIONS[key];
+                
+                const customIcon = L.divIcon({
+                    className: 'custom-pin',
+                    html: `<div class="relative"><div class="w-4 h-4 bg-white rounded-full border-4 border-amber-600 shadow-lg"></div><div class="absolute -top-8 left-1/2 transform -translate-x-1/2 bg-white/90 px-2 py-0.5 rounded text-[10px] font-bold shadow whitespace-nowrap hidden hover:block">${loc.title}</div></div>`,
+                    iconSize: [20, 20],
+                    iconAnchor: [10, 10]
+                });
+
+                const marker = L.marker([loc.lat, loc.lng], { icon: customIcon }).addTo(map);
+                
+                // POPUP WITH REAL IMAGE
+                const imgUrl = getRealImageUrl(loc.imgQuery, 280, 150);
+                
+                const popupContent = `
+                    <div class="w-full">
+                        <div class="h-32 bg-gray-100 overflow-hidden relative">
+                             <img src="${imgUrl}" 
+                                  class="w-full h-full object-cover"
+                                  alt="${loc.title}"
+                                  onerror="this.src='https://image.pollinations.ai/prompt/photograph%20of%20${loc.title}%20scenery?width=280&height=150&nologo=true'">
+                             <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 p-2">
+                                <h3 class="text-white font-bold text-sm">${loc.title}</h3>
+                             </div>
+                        </div>
+                        <div class="p-3 bg-white">
+                            <p class="text-xs text-gray-600 leading-relaxed">${loc.desc}</p>
+                            <button onclick="map.closePopup()" class="mt-2 w-full py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded hover:bg-amber-100">关闭</button>
+                        </div>
+                    </div>
+                `;
+
+                marker.bindPopup(popupContent);
+                activeMarkers.push(marker);
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => { initMap(); });
+
+    </script>
+</body>
+</html>
